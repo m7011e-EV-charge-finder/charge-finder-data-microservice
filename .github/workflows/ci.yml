@@ -1,0 +1,89 @@
+name: CI - Build, Test and Push Charger Data Service
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-test-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests with coverage
+        run: npm test
+
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/m7011e-ev-charge-finder/charge-finder-data-microservice:${{ github.sha }}
+            ghcr.io/m7011e-ev-charge-finder/charge-finder-data-microservice:latest
+
+      - name: Generate infra app token
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: m7011e-EV-charge-finder
+          repositories: charge-finder-infra
+          permission-contents: write
+          permission-pull-requests: write
+          
+      - name: Checkout infra repo
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/checkout@v4
+        with:
+          repository: m7011e-EV-charge-finder/charge-finder-infra
+          token: ${{ steps.app-token.outputs.token }}
+          path: infra  
+      - name: Update manifest image tag and open PR
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          cd infra
+          BRANCH="deploy/charger-data-${GITHUB_SHA::7}"
+          git config user.name "m7011e-charge-finder-dispatcher[bot]"
+          git config user.email "m7011e-charge-finder-dispatcher[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          sed -i "s|value: .* # image-tag|value: \"${GITHUB_SHA}\" # image-tag|" argocd/apps/charger-data-app.yaml
+          git add argocd/apps/charger-data-app.yaml
+          if ! git diff --cached --quiet; then
+            git commit -m "Deploy charger-data-service ${GITHUB_SHA::7}"
+            git push origin "$BRANCH"
+            gh pr create \
+              --title "Deploy charger-data-service ${GITHUB_SHA::7}" \
+              --body "Automated image tag update from \`charge-finder-data-microservice\` commit \`${GITHUB_SHA}\`." \
+              --base main \
+              --head "$BRANCH"
+          fi

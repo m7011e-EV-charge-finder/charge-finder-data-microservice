@@ -1,0 +1,17 @@
+{
+  "name": "charge-finder-data-microservice",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^5.1.2",
+    "supertest": "^7.0.0",
+    "vitest": "^5.1.2"
+  }
+}
