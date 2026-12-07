@@ -7,7 +7,9 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "mongodb": "^7.10.0",
+    "redis": "^6.4.0"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^5.1.2",

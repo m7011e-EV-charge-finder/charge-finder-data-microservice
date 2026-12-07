@@ -1,31 +1,154 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
+
+const mockToArray = vi.fn();
+const mockLimit = vi.fn(() => ({ toArray: mockToArray }));
+const mockSkip = vi.fn(() => ({ limit: mockLimit }));
+const mockFind = vi.fn(() => ({ skip: mockSkip }));
+const mockCountDocuments = vi.fn();
+const mockFindOne = vi.fn();
+
+vi.mock('../src/db/mongo.js', () => ({
+  getChargersCollection: () => ({
+    find: mockFind,
+    countDocuments: mockCountDocuments,
+    findOne: mockFindOne,
+  }),
+}));
+
+const mockGetCached = vi.fn();
+const mockSetCached = vi.fn();
+
+vi.mock('../src/db/redis.js', () => ({
+  getCached: (...args) => mockGetCached(...args),
+  setCached: (...args) => mockSetCached(...args),
+}));
+
 import app from '../src/app.js';
+import { normalizeStation } from '../src/services/nobil.js';
+
+const sampleStation = {
+  id: 'SWE_00001',
+  name: 'Lulea Centrum',
+  city: 'LULEÅ',
+  street: 'Storgatan 1',
+  zipcode: '97231',
+  countryCode: 'SWE',
+  location: { type: 'Point', coordinates: [22.1567, 65.5848] },
+  connectors: ['CCS', 'Type 2'],
+  maxPowerKw: 150,
+  numberOfPoints: 4,
+};
 
 describe('charger-data-service API', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetCached.mockResolvedValue(null);
+    mockSetCached.mockResolvedValue(undefined);
+  });
+
   it('GET /health returns 200 OK', async () => {
     const res = await request(app).get('/health');
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');
   });
 
-  it('GET /api/chargers returns 200 and charger list', async () => {
-    const res = await request(app).get('/api/chargers');
+  it('GET /api/chargers queries MongoDB on cache miss and caches result', async () => {
+    mockToArray.mockResolvedValue([sampleStation]);
+    mockCountDocuments.mockResolvedValue(1);
+
+    const res = await request(app).get('/api/chargers?city=Lule&connector=CCS&minPower=50');
     expect(res.status).toBe(200);
-    expect(Array.isArray(res.body.chargers)).toBe(true);
+    expect(res.body.source).toBe('mongodb');
+    expect(res.body.chargers).toHaveLength(1);
+    expect(res.body.total).toBe(1);
+    expect(mockSetCached).toHaveBeenCalledTimes(1);
   });
 
-  // Failure case 1 (REQ7): validation error
+  it('GET /api/chargers returns cached data on Redis hit', async () => {
+    mockGetCached.mockResolvedValue({
+      chargers: [sampleStation],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+
+    const res = await request(app).get('/api/chargers');
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe('redis');
+    expect(mockFind).not.toHaveBeenCalled();
+  });
+
+  it('GET /api/chargers/:id returns 200 for existing station', async () => {
+    mockFindOne.mockResolvedValue(sampleStation);
+
+    const res = await request(app).get('/api/chargers/SWE_00001');
+    expect(res.status).toBe(200);
+    expect(res.body.charger.id).toBe('SWE_00001');
+  });
+
+  // Failure cases (REQ7)
   it('GET /api/chargers?limit=-5 returns 400 Bad Request', async () => {
     const res = await request(app).get('/api/chargers?limit=-5');
     expect(res.status).toBe(400);
     expect(res.body.error).toBeDefined();
   });
 
-  // Failure case 2 (REQ7): missing resource
+  it('GET /api/chargers?minPower=abc returns 400 Bad Request', async () => {
+    const res = await request(app).get('/api/chargers?minPower=abc');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+  });
+
   it('GET /api/chargers/unknown-id returns 404 Not Found', async () => {
+    mockFindOne.mockResolvedValue(null);
+
     const res = await request(app).get('/api/chargers/unknown-id');
     expect(res.status).toBe(404);
     expect(res.body.error).toBeDefined();
+  });
+});
+
+describe('normalizeStation', () => {
+  it('normalizes a Swedish NOBIL v3 station in Luleå with AC and DC connectors', () => {
+    const raw = {
+      csmd: {
+        International_id: 'SWE_01234',
+        name: 'Storheden Laddstation',
+        Active: true,
+        Street: 'Betongvägen ',
+        House_number: '1',
+        Zipcode: '97345',
+        City: 'LULEÅ',
+        Position: '(65.6172,22.0545)',
+        Number_charging_points: 6,
+        Land_code: 'swe',
+      },
+      attr: {
+        conn: {
+          1: {
+            4: { trans: 'Type 2' },
+            5: { trans: '230V 1-phase max 16A' },
+          },
+          2: {
+            4: { trans: 'Combo (CCS)' },
+            5: { trans: '150 kW DC' },
+          },
+        },
+      },
+    };
+
+    const result = normalizeStation(raw);
+    expect(result.id).toBe('SWE_01234');
+    expect(result.city).toBe('LULEÅ');
+    expect(result.street).toBe('Betongvägen 1');
+    expect(result.countryCode).toBe('SWE');
+    expect(result.location.coordinates).toEqual([22.0545, 65.6172]);
+    expect(result.connectors).toEqual(['Type 2', 'CCS']);
+    expect(result.maxPowerKw).toBe(150);
+  });
+
+  it('skips inactive stations', () => {
+    expect(normalizeStation({ csmd: { International_id: 'SWE_9', Active: false } })).toBeNull();
   });
 });
