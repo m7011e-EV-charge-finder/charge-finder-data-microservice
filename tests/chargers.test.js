@@ -151,4 +151,41 @@ describe('normalizeStation', () => {
   it('skips inactive stations', () => {
     expect(normalizeStation({ csmd: { International_id: 'SWE_9', Active: false } })).toBeNull();
   });
+
+  it('normalizes a station with 4+ connectors without confusing connector 4/5 with attributes', () => {
+    const connEntry = {
+      4: { trans: 'CCS/Combo' },
+      5: { trans: '400 kW DC' },
+    };
+
+    const raw = {
+      csmd: {
+        International_id: 'SWE_70919',
+        name: 'Circle K Luleå Persön',
+        Active: true,
+        Street: 'Örarnavägen',
+        House_number: '3',
+        Zipcode: '97597',
+        City: 'Luleå',
+        Position: '(65.739556,22.166056)',
+        Number_charging_points: 6,
+        Land_code: 'SWE',
+      },
+      attr: {
+        conn: {
+          1: connEntry,
+          2: connEntry,
+          3: connEntry,
+          4: connEntry,
+          5: connEntry,
+          6: connEntry,
+        },
+      },
+    };
+
+    const result = normalizeStation(raw);
+    expect(result.connectors).toEqual(['CCS']);
+    expect(result.maxPowerKw).toBe(400);
+    expect(result.id).toBe('SWE_70919');
+  });
 });

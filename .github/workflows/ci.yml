@@ -38,11 +38,10 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push Docker image
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
+          push: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
           tags: |
             ghcr.io/m7011e-ev-charge-finder/charge-finder-data-microservice:${{ github.sha }}
             ghcr.io/m7011e-ev-charge-finder/charge-finder-data-microservice:latest
@@ -58,14 +57,14 @@ jobs:
           repositories: charge-finder-infra
           permission-contents: write
           permission-pull-requests: write
-          
+
       - name: Checkout infra repo
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         uses: actions/checkout@v4
         with:
           repository: m7011e-EV-charge-finder/charge-finder-infra
           token: ${{ steps.app-token.outputs.token }}
-          path: infra  
+          path: infra
       - name: Update manifest image tag and open PR
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         env:

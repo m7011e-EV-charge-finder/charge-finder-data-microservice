@@ -47,10 +47,15 @@ function parsePowerKw(value) {
   return 0;
 }
 
+function isAttributeLeaf(entry) {
+  return (
+    entry && typeof entry === 'object' && ('trans' in entry || 'attrval' in entry || 'attrtypeid' in entry));
+}
+
 function extractConnectors(connDict) {
   if (!connDict || typeof connDict !== 'object') return [];
-  // Handle both flat attr.conn["4"] and nested attr.conn["1"]["4"]
-  if (connDict['4'] || connDict['5']) {
+  // Only treat as flat connector if "4" or "5" is an attribute object, not connector #4/#5
+  if (isAttributeLeaf(connDict['4']) || isAttributeLeaf(connDict['5'])) {
     return [connDict];
   }
   return Object.values(connDict).filter((c) => c && typeof c === 'object');
