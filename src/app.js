@@ -23,7 +23,7 @@ app.get('/health', (_req, res) => {
 });
 
 app.get('/api/chargers/facets', async (_req, res) => {
-  const cacheKey = 'chargers:facets:v1';
+  const cacheKey = 'chargers:facets:v2';
   const cached = await getCached(cacheKey);
   if (cached) {
     return res.status(200).json({ ...cached, source: 'redis' });
