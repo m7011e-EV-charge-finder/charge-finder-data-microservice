@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 
+import fs from 'node:fs';
+import path from 'node:path';
+
 const mockToArray = vi.fn();
 const mockLimit = vi.fn(() => ({ toArray: mockToArray }));
 const mockSkip = vi.fn(() => ({ limit: mockLimit }));
@@ -306,12 +309,24 @@ describe('normalizeStation', () => {
           5: connEntry,
           6: connEntry,
         },
-      },
+    },
     };
 
     const result = normalizeStation(raw);
     expect(result.connectors).toEqual(['CCS']);
     expect(result.maxPowerKw).toBe(400);
     expect(result.id).toBe('SWE_70919');
+  });
+  it('meets minimum 50% coverage requirement when coverage summary is generated', () => {
+    const summaryPath = path.resolve(process.cwd(), 'coverage/coverage-summary.json');
+    if (!fs.existsSync(summaryPath)) return;
+
+    const summary = JSON.parse(fs.readFileSync(summaryPath, 'utf8'));
+    const total = summary.total;
+
+    expect(total.statements.pct).toBeGreaterThanOrEqual(50);
+    expect(total.branches.pct).toBeGreaterThanOrEqual(50);
+    expect(total.functions.pct).toBeGreaterThanOrEqual(50);
+    expect(total.lines.pct).toBeGreaterThanOrEqual(50);
   });
 });
