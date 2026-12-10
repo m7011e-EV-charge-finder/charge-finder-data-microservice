@@ -14,13 +14,35 @@ function parseCoordinates(positionStr) {
 
 function normalizeConnectorName(trans) {
   if (!trans) return null;
+  const cleaned = String(trans).trim();
   const lower = trans.toLowerCase();
   if (lower.includes('ccs') || lower.includes('combo')) return 'CCS';
-  if (lower.includes('type 2')) return 'Type 2';
+  if (lower.includes('type 2') || lower.includes('type2')) return 'Type 2';
   if (lower.includes('chademo')) return 'CHAdeMO';
   if (lower.includes('tesla')) return 'Tesla';
   if (lower.includes('schuko')) return 'Schuko';
-  return trans.trim();
+  if (lower.includes('type 1') || lower.includes('type1') || lower.includes('j1772')) return 'Type 1';
+  return cleaned;
+}
+
+function normalizePaymentMethod(trans) {
+  if (!trans) return null;
+  const cleaned = String(trans).trim();
+  const lower = cleaned.toLowerCase();
+
+  if (lower.includes('free') || lower.includes('gratis')) return 'Free';
+  if (
+    lower.includes('app') ||
+    lower.includes('sms') ||
+    lower.includes('mobile') ||
+    lower.includes('mobil') ||
+    lower.includes('phone')
+    ) {
+      return 'App';
+  }
+  if (lower.includes('rfid') || lower.includes('tag') || lower.includes('key') || lower.includes('brikke')) return 'RFID';
+  if (lower.includes('card') || lower.includes('credit') || lower.includes('debit') || lower.includes('kort')) return 'Card';
+  return cleaned;
 }
 
 function parsePowerKw(value) {
@@ -61,6 +83,12 @@ function extractConnectors(connDict) {
   return Object.values(connDict).filter((c) => c && typeof c === 'object');
 }
 
+function extractStationAttributes(stDict) {
+  if (!stDict || typeof stDict !== 'object') return [];
+  if (isAttributeLeaf(stDict)) return [stDict];
+  return Object.values(stDict).filter((entry) => entry && typeof entry === 'object');
+}
+
 export function normalizeStation(raw) {
   const csmd = raw?.csmd;
   if (!csmd?.International_id || csmd.Active === false) return null;
@@ -79,6 +107,63 @@ export function normalizeStation(raw) {
     if (kw > maxPowerKw) maxPowerKw = kw;
   }
 
+  let open24h = null;
+  const paymentSet = new Set();
+  let isCompanyOnly = false;
+  let availabilityLabel = '';
+
+  for (const conn of connectorEntries) {
+    const label = normalizeConnectorName(conn?.['4']?.trans);
+    if (label) connectorSet.add(label);
+
+    const kw = parsePowerKw(conn?.['5']?.trans || conn?.['5']?.attrval);
+    if (kw > maxPowerKw) maxPowerKw = kw;
+
+    // NOBIL v3 stores connector payment method under attribute "19"
+    const connPayRaw = conn?.['19']?.trans || conn?.['19']?.attrval;
+    if (connPayRaw) {
+      // Split combined strings like "Cellular phone and Charging card" or comma-separated lists
+      const parts = String(connPayRaw)
+        .split(/\s*(?:,|\/|\band\b|\boch\b)\s*/i)
+        .filter(Boolean);
+      for (const part of parts) {
+        const pay = normalizePaymentMethod(part);
+        if (pay) paymentSet.add(pay);
+      }
+    }
+  }
+
+  for (const attr of extractStationAttributes(raw?.attr?.st)) {
+    const typeId = String(attr.attrtypeid ?? '');
+    const attrName = String(attr.attrname ?? '').toLowerCase();
+    const label = String(attr.trans || attr.attrval || '').trim();
+    const lower = label.toLowerCase();
+
+    if (typeId === '24' || /24\s*h|24\/7/i.test(attrName)) {
+      if (lower === 'yes' || lower === 'true' || lower === 'ja' || lower.includes('24')) {
+        open24h = true;
+      } else if (lower === 'no' || lower === 'false' || lower === 'nei' || lower === 'nej') {
+        open24h = false;
+      }
+    } else if (/payment/i.test(attrName)) {
+      const pay = normalizePaymentMethod(label);
+      if (pay) paymentSet.add(pay);
+    } else if (typeId === '2' || /availability|access|user/i.test(attrName)) {
+      if (!availabilityLabel && label) availabilityLabel = label;
+      if (
+        lower.includes('company') ||
+        lower.includes('employee') ||
+        lower.includes('staff') ||
+        lower.includes('private') ||
+        lower.includes('restricted') ||
+        lower.includes('företag') ||
+        lower.includes('anställd')
+      ) {
+        isCompanyOnly = true;
+      }
+    }
+  }
+
   const street = [csmd.Street?.trim(), csmd.House_number?.trim()]
     .filter(Boolean)
     .join(' ');
@@ -94,6 +179,10 @@ export function normalizeStation(raw) {
     connectors: [...connectorSet],
     maxPowerKw,
     numberOfPoints: Number(csmd.Number_charging_points) || 0,
+    open24h,
+    availabilityLabel,
+    paymentMethods: [...paymentSet],
+    isCompanyOnly,
     updatedAt: new Date(),
   };
 }
