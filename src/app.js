@@ -22,8 +22,60 @@ app.get('/health', (_req, res) => {
   res.status(200).json({ status: 'ok', service: 'charger-data-service' });
 });
 
+app.get('/api/chargers/facets', async (_req, res) => {
+  const cacheKey = 'chargers:facets:v1';
+  const cached = await getCached(cacheKey);
+  if (cached) {
+    return res.status(200).json({ ...cached, source: 'redis' });
+  }
+
+  const collection = getChargersCollection();
+  const [rawCities, rawConnectors, rawPayments] = await Promise.all([
+    collection.distinct('city', { city: { $type: 'string', $ne: '' } }),
+    collection.distinct('connectors', { connectors: { $type: 'string', $ne: '' } }),
+    collection.distinct('paymentMethods', { paymentMethods: { $type: 'string', $ne: '' } }),
+  ]);
+
+  // Deduplicate case-insensitively while preferring non-all-caps labels (e.g. "Luleå" over "LULEÅ")
+  const byLower = new Map();
+  for (const name of rawCities.map((c) => c.trim()).filter(Boolean)) {
+    const key = name.toLowerCase();
+    const existing = byLower.get(key);
+    const isAllUpper = name === name.toUpperCase() && name !== name.toLowerCase();
+    if (!existing || (existing.isAllUpper && !isAllUpper)) {
+      byLower.set(key, { value: name, isAllUpper });
+    }
+  }
+
+  const cities = [...byLower.values()]
+    .map((entry) => entry.value)
+    .sort((a, b) => a.localeCompare(b, 'sv'));
+
+  const connectors = [...new Set(rawConnectors.map((c) => c.trim()).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b)
+  );
+
+  const paymentMethods = [...new Set(rawPayments.map((p) => p.trim()).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b)
+  );
+
+  const facets = { cities, connectors, paymentMethods };
+  await setCached(cacheKey, facets);
+  return res.status(200).json({ ...facets, source: 'mongodb' });
+});
+
 app.get('/api/chargers', async (req, res) => {
-  const { city, connector, minPower, limit, offset } = req.query;
+  const {
+    city,
+    connector,
+    minPower,
+    minStalls,
+    open24h,
+    payment,
+    companyOnly,
+    limit,
+    offset,
+  } = req.query;
 
   const parsedLimit = limit === undefined ? 50 : Number(limit);
   if (!Number.isInteger(parsedLimit) || parsedLimit <= 0 || parsedLimit > 200) {
@@ -40,10 +92,24 @@ app.get('/api/chargers', async (req, res) => {
     return res.status(400).json({ error: 'Invalid minPower query parameter (must be >= 0)' });
   }
 
+  const parsedMinStalls = minStalls === undefined ? undefined : Number(minStalls);
+  if (parsedMinStalls !== undefined && (!Number.isInteger(parsedMinStalls) || parsedMinStalls < 0)) {
+    return res.status(400).json({ error: 'Invalid minStalls query parameter (must be >= 0)' });
+  }
+
+  const parsedOpen24h =
+    open24h === 'true' ? true : open24h === 'false' ? false : undefined;
+  const parsedCompanyOnly =
+    companyOnly === 'true' ? true : companyOnly === 'false' ? false : undefined;
+
   const cacheKey = buildCacheKey({
     city: city?.trim(),
     connector: connector?.trim(),
     minPower: parsedMinPower,
+    minStalls: parsedMinStalls,
+    open24h: parsedOpen24h,
+    payment: payment?.trim(),
+    companyOnly: parsedCompanyOnly,
     limit: parsedLimit,
     offset: parsedOffset,
   });
@@ -55,13 +121,25 @@ app.get('/api/chargers', async (req, res) => {
 
   const filter = {};
   if (city?.trim()) {
-    filter.city = { $regex: escapeRegex(city.trim()), $options: 'i' };
+    filter.city = { $regex: `^${escapeRegex(city.trim())}`, $options: 'i' };
   }
   if (connector?.trim()) {
     filter.connectors = { $regex: `^${escapeRegex(connector.trim())}$`, $options: 'i' };
   }
   if (parsedMinPower !== undefined) {
     filter.maxPowerKw = { $gte: parsedMinPower };
+  }
+  if (parsedMinStalls !== undefined) {
+    filter.numberOfPoints = { $gte: parsedMinStalls };
+  }
+  if (parsedOpen24h !== undefined) {
+    filter.open24h = parsedOpen24h;
+  }
+  if (payment?.trim()) {
+    filter.paymentMethods = { $regex: `^${escapeRegex(payment.trim())}$`, $options: 'i' };
+  }
+  if (parsedCompanyOnly !== undefined) {
+    filter.isCompanyOnly = parsedCompanyOnly;
   }
 
   const collection = getChargersCollection();

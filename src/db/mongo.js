@@ -21,6 +21,10 @@ export async function connectMongo() {
     chargersCollection.createIndex({ city: 1 }),
     chargersCollection.createIndex({ connectors: 1 }),
     chargersCollection.createIndex({ maxPowerKw: 1 }),
+    chargersCollection.createIndex({ numberOfPoints: 1 }),
+    chargersCollection.createIndex({ open24h: 1 }),
+    chargersCollection.createIndex({ paymentMethods: 1 }),
+    chargersCollection.createIndex({ isCompanyOnly: 1 }),
     chargersCollection.createIndex({ location: '2dsphere' }),
   ]);
 

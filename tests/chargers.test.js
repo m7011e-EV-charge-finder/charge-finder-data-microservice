@@ -7,12 +7,14 @@ const mockSkip = vi.fn(() => ({ limit: mockLimit }));
 const mockFind = vi.fn(() => ({ skip: mockSkip }));
 const mockCountDocuments = vi.fn();
 const mockFindOne = vi.fn();
+const mockDistinct = vi.fn();
 
 vi.mock('../src/db/mongo.js', () => ({
   getChargersCollection: () => ({
     find: mockFind,
     countDocuments: mockCountDocuments,
     findOne: mockFindOne,
+    distinct: mockDistinct,
   }),
 }));
 
@@ -38,6 +40,9 @@ const sampleStation = {
   connectors: ['CCS', 'Type 2'],
   maxPowerKw: 150,
   numberOfPoints: 4,
+  open24h: true,
+  paymentMethods: ['App', 'Card'],
+  isCompanyOnly: false,
 };
 
 describe('charger-data-service API', () => {
@@ -65,6 +70,25 @@ describe('charger-data-service API', () => {
     expect(mockSetCached).toHaveBeenCalledTimes(1);
   });
 
+  it('GET /api/chargers applies new filter query parameters', async () => {
+    mockToArray.mockResolvedValue([sampleStation]);
+    mockCountDocuments.mockResolvedValue(1);
+
+    const res = await request(app).get(
+      '/api/chargers?city=Kalix&minStalls=2&open24h=true&payment=Card&companyOnly=false'
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe('mongodb');
+    expect(mockFind).toHaveBeenCalledWith(
+      expect.objectContaining({
+        numberOfPoints: { $gte: 2 },
+        open24h: true,
+        isCompanyOnly: false,
+      }),
+      { projection: { _id: 0 } }
+    );
+  });
+
   it('GET /api/chargers returns cached data on Redis hit', async () => {
     mockGetCached.mockResolvedValue({
       chargers: [sampleStation],
@@ -77,6 +101,36 @@ describe('charger-data-service API', () => {
     expect(res.status).toBe(200);
     expect(res.body.source).toBe('redis');
     expect(mockFind).not.toHaveBeenCalled();
+  });
+
+  it('GET /api/chargers/facets returns deduplicated cities, connectors, and payment methods', async () => {
+    mockDistinct.mockImplementation((field) => {
+      if (field === 'city') return Promise.resolve(['LULEÅ', 'Luleå', 'Kalix']);
+      if (field === 'connectors') return Promise.resolve(['Type 2', 'CCS']);
+      if (field === 'paymentMethods') return Promise.resolve(['Card', 'App']);
+      return Promise.resolve([]);
+    });
+
+    const res = await request(app).get('/api/chargers/facets');
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe('mongodb');
+    expect(res.body.cities).toEqual(['Kalix', 'Luleå']);
+    expect(res.body.connectors).toEqual(['CCS', 'Type 2']);
+    expect(res.body.paymentMethods).toEqual(['App', 'Card']);
+    expect(mockSetCached).toHaveBeenCalledTimes(1);
+  });
+
+  it('GET /api/chargers/facets returns cached data on Redis hit', async () => {
+    mockGetCached.mockResolvedValue({
+      cities: ['Luleå'],
+      connectors: ['CCS'],
+      paymentMethods: ['App'],
+    });
+
+    const res = await request(app).get('/api/chargers/facets');
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe('redis');
+    expect(mockDistinct).not.toHaveBeenCalled();
   });
 
   it('GET /api/chargers/:id returns 200 for existing station', async () => {
@@ -96,6 +150,12 @@ describe('charger-data-service API', () => {
 
   it('GET /api/chargers?minPower=abc returns 400 Bad Request', async () => {
     const res = await request(app).get('/api/chargers?minPower=abc');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+  });
+
+  it('GET /api/chargers?minStalls=-1 returns 400 Bad Request', async () => {
+    const res = await request(app).get('/api/chargers?minStalls=-1');
     expect(res.status).toBe(400);
     expect(res.body.error).toBeDefined();
   });
@@ -129,11 +189,16 @@ describe('normalizeStation', () => {
           1: {
             4: { trans: 'Type 2' },
             5: { trans: '230V 1-phase max 16A' },
+            19: { attrtypeid: '19', attrname: 'Payment method', trans: 'Charging card and Cellular phone' },
           },
           2: {
             4: { trans: 'Combo (CCS)' },
             5: { trans: '150 kW DC' },
           },
+        },
+        st: {
+          1: { attrtypeid: '24', trans: 'Yes' },
+          2: { attrtypeid: '2', trans: 'Public' },
         },
       },
     };
@@ -146,6 +211,33 @@ describe('normalizeStation', () => {
     expect(result.location.coordinates).toEqual([22.0545, 65.6172]);
     expect(result.connectors).toEqual(['Type 2', 'CCS']);
     expect(result.maxPowerKw).toBe(150);
+    expect(result.open24h).toBe(true);
+    expect(result.paymentMethods).toEqual(['Card', 'App']);
+    expect(result.isCompanyOnly).toBe(false);
+  });
+
+  it('marks company-restricted and non-24h stations accurately', () => {
+    const raw = {
+      csmd: {
+        International_id: 'SWE_55555',
+        name: 'Kontor Laddning',
+        Active: true,
+        City: 'Luleå',
+        Position: '(65.5848,22.1567)',
+        Number_charging_points: 2,
+        Land_code: 'SWE',
+      },
+      attr: {
+        st: {
+          1: { attrtypeid: '24', trans: 'No' },
+          2: { attrtypeid: '3', attrname: 'User group', trans: 'Company employees only' },
+        },
+      },
+    };
+
+    const result = normalizeStation(raw);
+    expect(result.open24h).toBe(false);
+    expect(result.isCompanyOnly).toBe(true);
   });
 
   it('skips inactive stations', () => {
