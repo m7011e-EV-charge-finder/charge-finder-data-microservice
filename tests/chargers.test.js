@@ -62,12 +62,46 @@ describe('charger-data-service API', () => {
     mockToArray.mockResolvedValue([sampleStation]);
     mockCountDocuments.mockResolvedValue(1);
 
-    const res = await request(app).get('/api/chargers?city=Lule&connector=CCS&minPower=50');
+    const res = await request(app).get('/api/chargers?city=Luleå&connector=CCS&minPower=50');
     expect(res.status).toBe(200);
     expect(res.body.source).toBe('mongodb');
     expect(res.body.chargers).toHaveLength(1);
     expect(res.body.total).toBe(1);
     expect(mockSetCached).toHaveBeenCalledTimes(1);
+  });
+
+  it('GET /api/chargers builds exact case-insensitive city filter', async () => {
+    mockToArray.mockResolvedValue([sampleStation]);
+    mockCountDocuments.mockResolvedValue(1);
+
+    const res = await request(app).get('/api/chargers?city=Lule%C3%A5&connector=CCS&minPower=50');
+    expect(res.status).toBe(200);
+    expect(mockFind).toHaveBeenCalledWith(
+      expect.objectContaining({
+        city: { $regex: '^Luleå$', $options: 'i' },
+        maxPowerKw: { $gte: 50 },
+      }),
+      { projection: { _id: 0 } }
+    );
+  });
+
+  it('GET /api/chargers does not match Luleå when querying partial city Lule with exact anchor', async () => {
+    mockFind.mockImplementationOnce((filter) => {
+      const regex = filter.city?.$regex ? new RegExp(filter.city.$regex, filter.city.$options) : null;
+      const matches = regex ? [sampleStation].filter((s) => regex.test(s.city)) : [sampleStation];
+      return {
+        skip: () => ({
+          limit: () => ({
+            toArray: async () => matches,
+          }),
+        }),
+      };
+    });
+    mockCountDocuments.mockResolvedValueOnce(0);
+
+    const res = await request(app).get('/api/chargers?city=Lule');
+    expect(res.status).toBe(200);
+    expect(res.body.chargers).toEqual([]);
   });
 
   it('GET /api/chargers applies new filter query parameters', async () => {

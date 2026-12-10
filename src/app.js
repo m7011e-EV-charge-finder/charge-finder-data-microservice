@@ -121,7 +121,7 @@ app.get('/api/chargers', async (req, res) => {
 
   const filter = {};
   if (city?.trim()) {
-    filter.city = { $regex: `^${escapeRegex(city.trim())}`, $options: 'i' };
+    filter.city = { $regex: `^${escapeRegex(city.trim())}$`, $options: 'i' };
   }
   if (connector?.trim()) {
     filter.connectors = { $regex: `^${escapeRegex(connector.trim())}$`, $options: 'i' };
