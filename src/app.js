@@ -51,7 +51,9 @@ app.get('/api/chargers/facets', async (_req, res) => {
     .map((entry) => entry.value)
     .sort((a, b) => a.localeCompare(b, 'sv'));
 
-  const connectors = [...new Set(rawConnectors.map((c) => c.trim()).filter(Boolean))].sort((a, b) =>
+  const EXCLUDED_CONNECTORS = new Set(['Hydrogen']);
+
+  const connectors = [...new Set(rawConnectors.map((c) => c.trim()).filter(Boolean))].filter((c) => !EXCLUDED_CONNECTORS.has(c)).sort((a, b) =>
     a.localeCompare(b)
   );
 
