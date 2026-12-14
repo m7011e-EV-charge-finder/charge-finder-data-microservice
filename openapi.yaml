@@ -1,0 +1,266 @@
+openapi: 3.0.3
+info:
+  title: Charge Finder — Charger Data API
+  version: 1.0.0
+  description: REST API for querying Swedish EV charging stations synced from NOBIL, backed by MongoDB and Redis.
+servers:
+  - url: https://group-12-m7011e-ltu.se
+    description: Production (K3s cluster)
+  - url: http://localhost:3000
+    description: Local development
+paths:
+  /health:
+    get:
+      summary: Health check
+      tags: [System]
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  service:
+                    type: string
+                    example: charger-data-service
+
+  /api/chargers/facets:
+    get:
+      summary: List available filter facets
+      description: Returns deduplicated cities, connector types (excluding Hydrogen), and payment methods.
+      tags: [Chargers]
+      responses:
+        "200":
+          description: Available filter values
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cities:
+                    type: array
+                    items:
+                      type: string
+                    example: [Arvidsjaur, Kalix, Luleå]
+                  connectors:
+                    type: array
+                    items:
+                      type: string
+                    example: [CCS, CHAdeMO, Schuko, Tesla, Type 1, Type 2]
+                  paymentMethods:
+                    type: array
+                    items:
+                      type: string
+                    example: [App, Card, Free, RFID]
+                  source:
+                    type: string
+                    enum: [redis, mongodb]
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/chargers:
+    get:
+      summary: Search and filter charging stations
+      tags: [Chargers]
+      parameters:
+        - name: city
+          in: query
+          description: Exact case-insensitive city name
+          schema:
+            type: string
+            example: Luleå
+        - name: connector
+          in: query
+          description: Connector type (e.g. CCS, Type 2, CHAdeMO, Tesla)
+          schema:
+            type: string
+            example: CCS
+        - name: minPower
+          in: query
+          description: Minimum charging power in kW (>= 0)
+          schema:
+            type: number
+            minimum: 0
+            example: 50
+        - name: minStalls
+          in: query
+          description: Minimum number of charging points (>= 0)
+          schema:
+            type: integer
+            minimum: 0
+            example: 2
+        - name: open24h
+          in: query
+          description: Filter by 24/7 availability
+          schema:
+            type: boolean
+        - name: payment
+          in: query
+          description: Payment method (e.g. App, Card, RFID, Free)
+          schema:
+            type: string
+        - name: companyOnly
+          in: query
+          description: Filter by company-restricted chargers
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          description: Page size (1–200)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          description: Pagination offset (>= 0)
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Paginated list of matching charging stations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  chargers:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Charger"
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+                  source:
+                    type: string
+                    enum: [redis, mongodb]
+        "400":
+          description: Invalid query parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/chargers/{id}:
+    get:
+      summary: Get a single charging station by NOBIL ID
+      tags: [Chargers]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: NOBIL international station ID
+          schema:
+            type: string
+            example: SWE_00001
+      responses:
+        "200":
+          description: Charging station details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  charger:
+                    $ref: "#/components/schemas/Charger"
+                  source:
+                    type: string
+                    enum: [redis, mongodb]
+        "404":
+          description: Station not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+components:
+  schemas:
+    Charger:
+      type: object
+      properties:
+        id:
+          type: string
+          example: SWE_00001
+        name:
+          type: string
+          example: Lulea Centrum
+        city:
+          type: string
+          example: Luleå
+        street:
+          type: string
+          example: Storgatan 1
+        zipcode:
+          type: string
+          example: "97231"
+        countryCode:
+          type: string
+          example: SWE
+        location:
+          type: object
+          nullable: true
+          properties:
+            type:
+              type: string
+              example: Point
+            coordinates:
+              type: array
+              items:
+                type: number
+              description: "[longitude, latitude]"
+              example: [22.1567, 65.5848]
+        connectors:
+          type: array
+          items:
+            type: string
+          example: [CCS, Type 2]
+        maxPowerKw:
+          type: number
+          example: 150
+        numberOfPoints:
+          type: integer
+          example: 4
+        open24h:
+          type: boolean
+          nullable: true
+        availabilityLabel:
+          type: string
+        paymentMethods:
+          type: array
+          items:
+            type: string
+          example: [App, Card]
+        isCompanyOnly:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Invalid limit query parameter (must be 1–200)
+  responses:
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: Internal server error

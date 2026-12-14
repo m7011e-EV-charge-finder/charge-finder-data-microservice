@@ -99,14 +99,6 @@ export function normalizeStation(raw) {
   const connectorSet = new Set();
   let maxPowerKw = 0;
 
-  for (const conn of connectorEntries) {
-    const label = normalizeConnectorName(conn?.['4']?.trans);
-    if (label) connectorSet.add(label);
-
-    const kw = parsePowerKw(conn?.['5']?.trans || conn?.['5']?.attrval);
-    if (kw > maxPowerKw) maxPowerKw = kw;
-  }
-
   let open24h = null;
   const paymentSet = new Set();
   let isCompanyOnly = false;
