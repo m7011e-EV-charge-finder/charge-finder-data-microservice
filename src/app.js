@@ -1,9 +1,14 @@
 import express from 'express';
 import { getChargersCollection } from './db/mongo.js';
 import { getCached, setCached } from './db/redis.js';
+import fs from 'node:fs';
+import swaggerUi from 'swagger-ui-express';
+import YAML from 'yaml';
 
 const app = express();
 app.use(express.json());
+
+const openApiSpec = YAML.parse(fs.readFileSync(new URL('../openapi.yaml', import.meta.url), 'utf8'));
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -159,6 +164,12 @@ app.get('/api/chargers', async (req, res) => {
 
   return res.status(200).json({ ...payload, source: 'mongodb' });
 });
+
+app.get('/api/chargers/openapi.json', (_req, res) => {
+  res.status(200).json(openApiSpec);
+});
+
+app.use('/api/chargers/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
 app.get('/api/chargers/:id', async (req, res) => {
   const id = req.params.id.trim();

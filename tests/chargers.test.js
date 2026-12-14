@@ -1,9 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 
-import fs from 'node:fs';
-import path from 'node:path';
-
 const mockToArray = vi.fn();
 const mockLimit = vi.fn(() => ({ toArray: mockToArray }));
 const mockSkip = vi.fn(() => ({ limit: mockLimit }));
@@ -143,7 +140,7 @@ describe('charger-data-service API', () => {
   it('GET /api/chargers/facets returns deduplicated cities, connectors, and payment methods', async () => {
     mockDistinct.mockImplementation((field) => {
       if (field === 'city') return Promise.resolve(['LULEÅ', 'Luleå', 'Kalix']);
-      if (field === 'connectors') return Promise.resolve(['Type 2', 'CCS']);
+      if (field === 'connectors') return Promise.resolve(['Type 2', 'CCS', 'Hydrogen']);
       if (field === 'paymentMethods') return Promise.resolve(['Card', 'App']);
       return Promise.resolve([]);
     });
@@ -204,6 +201,20 @@ describe('charger-data-service API', () => {
     expect(res.status).toBe(404);
     expect(res.body.error).toBeDefined();
   });
+
+  it('GET /api/chargers/openapi.json returns the OpenAPI 3.0 spec', async () => {
+    const res = await request(app).get('/api/chargers/openapi.json');
+    expect(res.status).toBe(200);
+    expect(res.body.openapi).toBe('3.0.3');
+    expect(res.body.paths['/api/chargers']).toBeDefined();
+  });
+
+  it('GET /api/chargers?offset=-1 returns 400 Bad Request', async () => {
+    const res = await request(app).get('/api/chargers?offset=-1');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+  });
+
 });
 
 describe('normalizeStation', () => {
