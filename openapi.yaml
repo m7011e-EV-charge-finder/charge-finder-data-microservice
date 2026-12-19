@@ -67,6 +67,12 @@ paths:
       summary: Search and filter charging stations
       tags: [Chargers]
       parameters:
+        - name: ids
+          in: query
+          description: Comma-separated NOBIL station IDs (1–100, e.g. SWE_00001,SWE_70919) for batch lookup
+          schema:
+            type: string
+            example: SWE_00001,SWE_70919
         - name: city
           in: query
           description: Exact case-insensitive city name

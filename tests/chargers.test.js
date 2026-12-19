@@ -4,7 +4,7 @@ import request from 'supertest';
 const mockToArray = vi.fn();
 const mockLimit = vi.fn(() => ({ toArray: mockToArray }));
 const mockSkip = vi.fn(() => ({ limit: mockLimit }));
-const mockFind = vi.fn(() => ({ skip: mockSkip }));
+const mockFind = vi.fn(() => ({ toArray: mockToArray, skip: mockSkip }));
 const mockCountDocuments = vi.fn();
 const mockFindOne = vi.fn();
 const mockDistinct = vi.fn();
@@ -173,6 +173,53 @@ describe('charger-data-service API', () => {
     const res = await request(app).get('/api/chargers/SWE_00001');
     expect(res.status).toBe(200);
     expect(res.body.charger.id).toBe('SWE_00001');
+  });
+
+  it('GET /api/chargers?ids=... normalizes, deduplicates, sorts, and queries MongoDB on cache miss', async () => {
+    mockToArray.mockResolvedValue([sampleStation]);
+
+    const res = await request(app).get('/api/chargers?ids=swe_70919,SWE_00001,swe_00001');
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe('mongodb');
+    expect(res.body.chargers).toEqual([sampleStation]);
+    expect(res.body.total).toBe(1);
+    expect(res.body.limit).toBe(1);
+    expect(res.body.offset).toBe(0);
+    expect(mockFind).toHaveBeenCalledWith(
+      { id: { $in: ['SWE_00001', 'SWE_70919'] } },
+      { projection: { _id: 0 } }
+    );
+    expect(mockSkip).not.toHaveBeenCalled();
+    expect(mockSetCached).toHaveBeenCalledTimes(1);
+  });
+
+  it('GET /api/chargers?ids=... returns cached data on Redis hit', async () => {
+    mockGetCached.mockResolvedValue({
+      chargers: [sampleStation],
+      total: 1,
+      limit: 1,
+      offset: 0,
+    });
+
+    const res = await request(app).get('/api/chargers?ids=SWE_00001');
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe('redis');
+    expect(mockFind).not.toHaveBeenCalled();
+  });
+
+  it('GET /api/chargers?ids=invalid returns 400 Bad Request', async () => {
+    const res = await request(app).get('/api/chargers?ids=SWE_00001,bad-id');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+    expect(mockFind).not.toHaveBeenCalled();
+  });
+
+  it('GET /api/chargers?ids=... returns 400 when exceeding MAX_BATCH_IDS', async () => {
+    const tooMany = Array.from({ length: 101 }, (_, i) => `SWE_${i + 1}`).join(',');
+    const res = await request(app).get(`/api/chargers?ids=${tooMany}`);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+    expect(mockFind).not.toHaveBeenCalled();
   });
 
   // Failure cases (REQ7)
