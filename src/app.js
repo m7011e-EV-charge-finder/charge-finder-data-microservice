@@ -71,8 +71,12 @@ app.get('/api/chargers/facets', async (_req, res) => {
   return res.status(200).json({ ...facets, source: 'mongodb' });
 });
 
+const NOBIL_ID_REGEX = /^[A-Z]{3}_\d+$/;
+const MAX_BATCH_IDS = 100;
+
 app.get('/api/chargers', async (req, res) => {
   const {
+    ids,
     city,
     connector,
     minPower,
@@ -83,6 +87,19 @@ app.get('/api/chargers', async (req, res) => {
     limit,
     offset,
   } = req.query;
+
+  const rawIds = typeof ids === 'string' ? ids.trim() : '';
+  let parsedIds;
+  if (rawIds) {
+    parsedIds = [...new Set(rawIds.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean))];
+    if (parsedIds.length === 0 || parsedIds.length > MAX_BATCH_IDS) {
+      return res.status(400).json({ error: `ids must contain 1–${MAX_BATCH_IDS} station IDs` });
+    }
+    if (parsedIds.some((id) => !NOBIL_ID_REGEX.test(id))) {
+      return res.status(400).json({ error: 'Invalid charger ID in ids query parameter' });
+    }
+    parsedIds.sort();
+  }
 
   const parsedLimit = limit === undefined ? 50 : Number(limit);
   if (!Number.isInteger(parsedLimit) || parsedLimit <= 0 || parsedLimit > 200) {
@@ -110,6 +127,7 @@ app.get('/api/chargers', async (req, res) => {
     companyOnly === 'true' ? true : companyOnly === 'false' ? false : undefined;
 
   const cacheKey = buildCacheKey({
+    ids: parsedIds?.join(','),
     city: city?.trim(),
     connector: connector?.trim(),
     minPower: parsedMinPower,
@@ -117,13 +135,30 @@ app.get('/api/chargers', async (req, res) => {
     open24h: parsedOpen24h,
     payment: payment?.trim(),
     companyOnly: parsedCompanyOnly,
-    limit: parsedLimit,
-    offset: parsedOffset,
+    limit: parsedIds ? undefined : parsedLimit,
+    offset: parsedIds ? undefined : parsedOffset,
   });
 
   const cached = await getCached(cacheKey);
   if (cached) {
     return res.status(200).json({ ...cached, source: 'redis' });
+  }
+
+  const collection = getChargersCollection();
+
+  if (parsedIds) {
+    const chargers = await collection
+      .find({ id: { $in: parsedIds } }, { projection: { _id: 0 } })
+      .toArray();
+
+    const payload = {
+      chargers,
+      total: chargers.length,
+      limit: chargers.length,
+      offset: 0,
+    };
+    await setCached(cacheKey, payload);
+    return res.status(200).json({ ...payload, source: 'mongodb' });
   }
 
   const filter = {};
@@ -149,7 +184,6 @@ app.get('/api/chargers', async (req, res) => {
     filter.isCompanyOnly = parsedCompanyOnly;
   }
 
-  const collection = getChargersCollection();
   const [chargers, total] = await Promise.all([
     collection
       .find(filter, { projection: { _id: 0 } })
