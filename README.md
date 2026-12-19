@@ -13,7 +13,7 @@ Node.js / Express 5 microservice that syncs Swedish EV charging station data fro
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Service health check (`200`) |
-| `GET` | `/api/chargers` | Search and filter stations with pagination (`200`, `400`, `500`) |
+| `GET` | `/api/chargers` | Search and filter stations with pagination, or batch-lookup 1–100 stations by comma-separated NOBIL IDs via `?ids=...` (`200`, `400`, `500`) |
 | `GET` | `/api/chargers/facets` | Deduplicated cities, connectors (excluding `Hydrogen`), and payment methods (`200`, `500`) |
 | `GET` | `/api/chargers/:id` | Single station lookup by NOBIL international ID (`200`, `404`, `500`) |
 
