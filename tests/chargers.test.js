@@ -262,6 +262,45 @@ describe('charger-data-service API', () => {
     expect(res.body.error).toBeDefined();
   });
 
+  it('GET /api/chargers/:id returns cached data on Redis hit', async () => {
+      mockGetCached.mockResolvedValueOnce(sampleStation);
+
+      const res = await request(app).get('/api/chargers/SWE_00001');
+      expect(res.status).toBe(200);
+      expect(res.body.source).toBe('redis');
+      expect(res.body.charger).toEqual(sampleStation);
+      expect(mockFindOne).not.toHaveBeenCalled();
+    });
+
+  it('GET /api/chargers applies open24h=false and companyOnly=true filters', async () => {
+    mockToArray.mockResolvedValueOnce([sampleStation]);
+    mockCountDocuments.mockResolvedValueOnce(1);
+
+    const res = await request(app).get('/api/chargers?open24h=false&companyOnly=true');
+    expect(res.status).toBe(200);
+    expect(mockFind).toHaveBeenCalledWith(
+      { open24h: false, isCompanyOnly: true },
+      { projection: { _id: 0 } }
+    );
+  });
+
+  it('GET /api/chargers?ids= returns 400 when ids is empty or whitespace', async () => {
+    const res = await request(app).get('/api/chargers?ids=%20,%20');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+    expect(mockFind).not.toHaveBeenCalled();
+  });
+
+  it('returns 500 when an unexpected error is thrown', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockGetCached.mockRejectedValueOnce(new Error('unexpected failure'));
+
+    const res = await request(app).get('/api/chargers/SWE_00001');
+    expect(res.status).toBe(500);
+    expect(res.body.error).toBe('Internal server error');
+    consoleSpy.mockRestore();
+  });
+
 });
 
 describe('normalizeStation', () => {
