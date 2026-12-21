@@ -77,6 +77,6 @@ In `src/app.js`, all user-supplied query parameters are validated and sanitized 
 ```bash
 npm ci
 npm test                                # Runs Vitest + Supertest with 50% coverage thresholds
-npm start                               # Starts server on port 3002 
-node --env-file=.env src/server.js      # Starts server on port 3002 with local .env file loaded where things like PORT and API key can be specified.
+npm start                               # Starts server on port 3000 
+node --env-file=.env src/server.js      # Starts server on port 3000 with local .env file loaded where things like PORT and API key can be specified.
 ```
