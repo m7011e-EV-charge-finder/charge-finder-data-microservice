@@ -8,11 +8,15 @@ Node.js / Express 5 microservice that syncs Swedish EV charging station data fro
 - **Live Swagger UI:** https://group-12-m7011e-ltu.se/api/chargers/docs (local: `http://localhost:3000/api/chargers/docs`)
 - **Raw OpenAPI JSON:** https://group-12-m7011e-ltu.se/api/chargers/openapi.json
 
+> **Note:** Real-time availability snapshots and SSE streams are served separately by `live-updates-service` under `/api/live/*`, not by this service.
+
 ### Endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Service health check (`200`) |
+| `GET` | `/api/chargers/openapi.json` | Raw OpenAPI 3.0 JSON specification (`200`) |
+| `GET` | `/api/chargers/docs` | Interactive Swagger UI |
 | `GET` | `/api/chargers` | Search and filter stations with pagination, or batch-lookup 1–100 stations by comma-separated NOBIL IDs via `?ids=...` (`200`, `400`, `500`) |
 | `GET` | `/api/chargers/facets` | Deduplicated cities, connectors (excluding `Hydrogen`), and payment methods (`200`, `500`) |
 | `GET` | `/api/chargers/:id` | Single station lookup by NOBIL international ID (`200`, `404`, `500`) |
@@ -73,5 +77,6 @@ In `src/app.js`, all user-supplied query parameters are validated and sanitized 
 ```bash
 npm ci
 npm test                                # Runs Vitest + Supertest with 50% coverage thresholds
-node --env-file=.env src/server.js      # Starts local server on port 3000
+npm start                               # Starts server on port 3002 
+node --env-file=.env src/server.js      # Starts server on port 3002 with local .env file loaded where things like PORT and API key can be specified.
 ```
