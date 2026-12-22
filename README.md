@@ -72,6 +72,23 @@ In `src/app.js`, all user-supplied query parameters are validated and sanitized 
 - **Regex Injection / ReDoS Prevention:** String filters (`city`, `connector`, `payment`) are trimmed and passed through `escapeRegex()` (`str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')`) before being wrapped in anchored case-insensitive regexes (`^...$`), preventing malicious regex operators from being evaluated by MongoDB.
 - **Strict Parameter Validation:** Numeric parameters (`limit` 1–200, `offset >= 0`, `minPower >= 0`, `minStalls >= 0`) are parsed and bounds-checked, returning `400 Bad Request` on invalid input. Internal MongoDB `_id` fields are stripped via `{ projection: { _id: 0 } }`.
 
+## Coverage Report
+
+Backend code coverage was done using automated testing and exceeded the minimum requirement of 50% code coverage for the backend microservices.
+
+File          | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s
+--------------|---------|----------|---------|---------|------------------------
+All files     |   90.81 |    81.69 |   97.61 |   96.04 |
+ src          |   99.14 |    97.32 |     100 |     100 |
+  app.js      |   99.13 |    96.51 |     100 |     100 | 23,50,231
+  config.js   |     100 |      100 |     100 |     100 |
+ src/db       |   86.95 |    76.92 |      80 |     100 |
+  redis.js    |   86.95 |    76.92 |      80 |     100 | 7-10,34
+ src/services |   85.06 |    71.76 |     100 |   91.93 |
+  nobil.js    |    81.3 |    71.25 |     100 |   89.47 | 21-25,45,69,81,141-142
+  sync.js     |     100 |      100 |     100 |     100 |
+
+
 ## Local Development & Testing
 
 ```bash
